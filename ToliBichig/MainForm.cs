@@ -9,13 +9,14 @@ public partial class MainForm : Form
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "ToliBichig", "dictionary.json");
     private DictionaryData data = new();
-    private bool refreshing;
+    private bool refreshing = true;
     private Guid? selectedId;
 
     public MainForm()
     {
         InitializeComponent();
         if (LicenseManager.UsageMode == LicenseUsageMode.Designtime) return;
+        ApplyTheme();
         LoadData();
         var favoriteMenu = new ContextMenuStrip(components!);
         favoriteMenu.Items.Add("Санасан жагсаалтаас хасах", null, (_, _) => RemoveFavorite());
@@ -28,6 +29,67 @@ public partial class MainForm : Form
         RefreshGrids();
     }
 
+    private void ApplyTheme()
+    {
+        Color navy = Color.FromArgb(21, 46, 89);
+        Color blue = Color.FromArgb(29, 86, 193);
+        Color pale = Color.FromArgb(228, 238, 255);
+        Text = "Миний толь  •  Англи · Монгол · Орос";
+        BackColor = Color.FromArgb(242, 246, 253);
+        ForeColor = navy;
+        searchPanel.BackColor = navy;
+        var title = new Label
+        {
+            Text = "МИНИЙ ТОЛЬ", AutoSize = true, ForeColor = Color.White,
+            Font = new Font(Font, FontStyle.Bold), Margin = new Padding(14, 9, 20, 0)
+        };
+        searchPanel.Controls.Add(title);
+        searchPanel.Controls.SetChildIndex(title, 0);
+        txtSearch.PlaceholderText = "Англи, монгол, орос үг хайх…";
+        txtSearch.Margin = new Padding(0, 6, 10, 0);
+        cmbLanguage.Margin = new Padding(0, 6, 0, 0);
+        gridFavorites.Columns[0].HeaderText = "Миний санасан үгс";
+        StyleGrid(gridWords, navy);
+        StyleGrid(gridFavorites, blue);
+        StyleButton(btnAdd, blue, Color.White);
+        StyleButton(btnEdit, pale, navy);
+        StyleButton(btnDelete, Color.MistyRose, Color.DarkRed);
+        StyleButton(btnClear, Color.White, navy);
+        StyleButton(btnRemember, blue, Color.White);
+        StyleButton(btnAbout, pale, navy);
+        lblStatus.ForeColor = navy;
+    }
+
+    private static void StyleGrid(DataGridView grid, Color header)
+    {
+        grid.EnableHeadersVisualStyles = false;
+        grid.BorderStyle = BorderStyle.None;
+        grid.BackgroundColor = Color.White;
+        grid.CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal;
+        grid.GridColor = Color.FromArgb(225, 233, 245);
+        grid.ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.None;
+        grid.ColumnHeadersDefaultCellStyle.BackColor = header;
+        grid.ColumnHeadersDefaultCellStyle.ForeColor = Color.White;
+        grid.ColumnHeadersDefaultCellStyle.SelectionBackColor = header;
+        grid.ColumnHeadersDefaultCellStyle.Padding = new Padding(4, 7, 0, 7);
+        grid.DefaultCellStyle.Padding = new Padding(4, 0, 0, 0);
+        grid.DefaultCellStyle.ForeColor = Color.FromArgb(27, 49, 82);
+        grid.AlternatingRowsDefaultCellStyle.BackColor = Color.FromArgb(245, 248, 255);
+        grid.DefaultCellStyle.SelectionBackColor = Color.FromArgb(202, 225, 255);
+        grid.DefaultCellStyle.SelectionForeColor = Color.MidnightBlue;
+        grid.RowTemplate.Height = 32;
+    }
+
+    private static void StyleButton(Button button, Color background, Color text)
+    {
+        button.FlatStyle = FlatStyle.Flat;
+        button.FlatAppearance.BorderSize = 0;
+        button.UseVisualStyleBackColor = false;
+        button.BackColor = background;
+        button.ForeColor = text;
+        button.Cursor = Cursors.Hand;
+    }
+
     private void LoadData()
     {
         if (File.Exists(dataPath))
@@ -38,35 +100,86 @@ public partial class MainForm : Form
                     ?? throw new InvalidDataException("Өгөгдөл хоосон байна.");
                 data.Words ??= new List<Word>();
                 data.Favorites ??= new List<Guid>();
-                return;
+                if (data.VocabularyVersion >= 1) return;
+                File.Copy(dataPath, dataPath + ".backup-" + DateTime.Now.Ticks);
             }
             catch (Exception ex)
             {
-                MessageBox.Show(this, "Өгөгдөл уншихад алдаа гарлаа.\n" + ex.Message,
-                    "Алдаа", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                // Preserve the unreadable original before creating a new dictionary.
-                try { File.Move(dataPath, dataPath + ".backup-" + DateTime.Now.Ticks); }
-                catch { data = new DictionaryData(); return; }
+                MessageBox.Show(this, "Хуучин санг шинэчилж чадсангүй. Эх файл хэвээр байна.\n" +
+                    ex.Message, "Толь бичиг", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                btnAdd.Enabled = btnEdit.Enabled = btnDelete.Enabled = btnRemember.Enabled = false;
+                btnAbout.Enabled = false;
+                data = new DictionaryData();
+                return;
             }
         }
-        data = new DictionaryData
+
+        // Зөвхөн гурван орчуулга нь эх загвартай таарсан, санаагүй үгсийг солино.
+        var samples = new HashSet<(string, string, string)>
         {
-            Words = new List<Word>
-            {
-                new("book", "ном", "книга"),
-                new("friend", "найз", "друг"),
-                new("hello", "сайн уу", "привет"),
-                new("house", "байшин", "дом"),
-                new("water", "ус", "вода"),
-                new("school", "сургууль", "школа"),
-                new("sun", "нар", "солнце"),
-                new("moon", "сар", "луна"),
-                new("family", "гэр бүл", "семья"),
-                new("computer", "компьютер", "компьютер")
-            }
+            ("book", "ном", "книга"),
+            ("friend", "найз", "друг"),
+            ("hello", "сайн уу", "привет"),
+            ("house", "байшин", "дом"),
+            ("water", "ус", "вода"),
+            ("school", "сургууль", "школа"),
+            ("sun", "нар", "солнце"),
+            ("moon", "сар", "луна"),
+            ("family", "гэр бүл", "семья"),
+            ("computer", "компьютер", "компьютер"),
         };
+        data.Words.RemoveAll(w => !data.Favorites.Contains(w.Id) &&
+            samples.Contains((w.English, w.Mongolian, w.Russian)));
+        foreach (var word in StarterWords())
+            if (!IsDuplicate(word.English, word.Mongolian, word.Russian))
+                data.Words.Add(word);
+        data.VocabularyVersion = 1;
         SaveData();
     }
+
+    private static Word[] StarterWords() => new Word[]
+    {
+        new("airport", "нисэх буудал", "аэропорт"),
+        new("ticket", "тасалбар", "билет"),
+        new("passport", "гадаад паспорт", "заграничный паспорт"),
+        new("suitcase", "чемодан", "чемодан"),
+        new("hotel", "зочид буудал", "гостиница"),
+        new("map", "газрын зураг", "карта"),
+        new("journey", "аялал", "путешествие"),
+        new("station", "өртөө", "станция"),
+        new("train", "галт тэрэг", "поезд"),
+        new("bridge", "гүүр", "мост"),
+        new("forest", "ой", "лес"),
+        new("lake", "нуур", "озеро"),
+        new("river", "гол", "река"),
+        new("mountain", "уул", "гора"),
+        new("valley", "хөндий", "долина"),
+        new("island", "арал", "остров"),
+        new("rainbow", "солонго", "радуга"),
+        new("wind", "салхи", "ветер"),
+        new("snow", "цас", "снег"),
+        new("flower", "цэцэг", "цветок"),
+        new("strawberry", "гүзээлзгэнэ", "клубника"),
+        new("grape", "усан үзэм", "виноград"),
+        new("pear", "лийр", "груша"),
+        new("peach", "тоор", "персик"),
+        new("lemon", "нимбэг", "лимон"),
+        new("carrot", "лууван", "морковь"),
+        new("potato", "төмс", "картофель"),
+        new("cucumber", "өргөст хэмх", "огурец"),
+        new("onion", "сонгино", "лук"),
+        new("cabbage", "байцаа", "капуста"),
+        new("read", "унших", "читать"),
+        new("write", "бичих", "писать"),
+        new("listen", "сонсох", "слушать"),
+        new("speak", "ярих", "говорить"),
+        new("draw", "зурах", "рисовать"),
+        new("swim", "сэлэх", "плавать"),
+        new("sing", "дуулах", "петь"),
+        new("dance", "бүжиглэх", "танцевать"),
+        new("laugh", "инээх", "смеяться"),
+        new("dream", "мөрөөдөх", "мечтать"),
+    };
 
     private void SaveData()
     {
@@ -129,7 +242,7 @@ public partial class MainForm : Form
             }
             gridFavorites.ClearSelection();
             gridFavorites.CurrentCell = null;
-            lblStatus.Text = $"Нийт: {data.Words.Count} үг · Санасан: {gridFavorites.Rows.Count}";
+            lblStatus.Text = $"Нийт {data.Words.Count} үг     •     Харагдаж буй {number - 1}     •     Санасан {gridFavorites.Rows.Count}";
         }
         finally { refreshing = false; }
         WordSelectionChanged(this, EventArgs.Empty);
@@ -316,6 +429,7 @@ public sealed class Word
 
 public sealed class DictionaryData
 {
+    public int VocabularyVersion { get; set; }
     public List<Word> Words { get; set; } = new();
     public List<Guid> Favorites { get; set; } = new();
     public string StudentName { get; set; } = "Нэрээ оруулна уу";
